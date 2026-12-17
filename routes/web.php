@@ -753,3 +753,5 @@ Route::prefix('recebimento')->middleware('auth')->group(function () {
 |--------------------------------------------------------------------------
 */
 require __DIR__ . '/web/auth.php';
+
+require __DIR__ . '/web/conferencias-expedicao.php';

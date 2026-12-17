@@ -37,6 +37,9 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'throttle:api'])->group(functio
     });
 
     Route::get('/me', MeController::class);
+    Route::get('/conferencias-expedicao/{dt}/referencia', [\App\Http\Controllers\Expedicao\ConferenciaExpedicaoController::class, 'referencia'])->where('dt', '[0-9]{1,6}');
+    Route::post('/conferencias-expedicao/sync', [\App\Http\Controllers\Expedicao\ConferenciaExpedicaoController::class, 'sync']);
+    Route::get('/conferencias-expedicao/{conferencia}/pdf', [\App\Http\Controllers\Expedicao\ConferenciaExpedicaoController::class, 'pdf'])->whereNumber('conferencia')->name('api.v1.conferencias-expedicao.pdf');
 
     Route::get('/saldo-estoque', [SaldoEstoqueController::class, 'index']);
     Route::get('/saldo-estoque/{id}', [SaldoEstoqueController::class, 'show'])->whereNumber('id');

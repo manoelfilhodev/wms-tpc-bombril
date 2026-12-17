@@ -1,0 +1,175 @@
+<?php
+
+namespace App\Http\Controllers\Expedicao;
+
+use App\Http\Controllers\Controller;
+use App\Models\ConferenciaExpedicao;
+use App\Services\Expedicao\ReferenciaConferenciaExpedicao;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class ConferenciaExpedicaoController extends Controller
+{
+    public function index(Request $request)
+    {
+        $rows = ConferenciaExpedicao::query()
+            ->where('unidade_id', $this->unidade($request))
+            ->orderByRaw("CASE WHEN status = 'aguardando_lider' THEN 0 ELSE 1 END")
+            ->latest('updated_at')
+            ->paginate(25);
+
+        return view('expedicao.conferencias.index', compact('rows'));
+    }
+
+    public function referencia(Request $request, string $dt, ReferenciaConferenciaExpedicao $referencia): JsonResponse
+    {
+        $data = $referencia->buscar((string) (int) $dt, $this->unidade($request));
+
+        return response()->json(['data' => [
+            'dt' => $dt,
+            'skus_esperados' => count($data['skus']),
+            'skus_sem_ean' => $data['skus_sem_ean'],
+        ]]);
+    }
+
+    public function sync(Request $request, ReferenciaConferenciaExpedicao $referencia): JsonResponse
+    {
+        $data = $request->validate([
+            'client_uuid' => ['required', 'uuid'],
+            'revisao' => ['required', 'integer', 'min:1', 'max:2147483647'],
+            'dt' => ['required', 'string', 'regex:/^\d{1,6}$/D'],
+            'cracha' => ['required', 'string', 'regex:/^\d{1,6}$/D'],
+            'enviar' => ['required', 'boolean'],
+            'itens' => ['present', 'array', 'max:5000'],
+            'itens.*' => ['required', 'array:palete,ean,quantidade,fabricacao'],
+            'itens.*.palete' => ['required', 'integer', 'between:1,999999'],
+            'itens.*.ean' => ['required', 'string', 'regex:/^(?:\d{8}|\d{12,14})$/D'],
+            'itens.*.quantidade' => ['required', 'integer', 'between:1,999999999'],
+            'itens.*.fabricacao' => ['bail', 'required', 'string', 'regex:/^\d{6}$/D', function (string $attribute, string $value, Closure $fail): void {
+                if (! checkdate((int) substr($value, 2, 2), (int) substr($value, 0, 2), 2000 + (int) substr($value, 4, 2))) {
+                    $fail('Informe uma data de fabricação válida.');
+                }
+            }],
+        ]);
+
+        $items = collect($data['itens']);
+        foreach ($items->groupBy('palete') as $pallet) {
+            abort_if($pallet->pluck('ean')->uniqueStrict()->count() > 15, 422, 'O palete excede 15 SKUs distintos.');
+        }
+        abort_if($data['enviar'] && $items->isEmpty(), 422, 'Registre ao menos um item antes de concluir.');
+        $unit = $this->unidade($request);
+        $user = $request->user()->getKey();
+        $dt = (string) (int) $data['dt'];
+
+        try {
+            $row = DB::transaction(function () use ($data, $items, $unit, $user, $dt, $referencia) {
+                $row = ConferenciaExpedicao::query()->where('unidade_id', $unit)->where('dt', $dt)->lockForUpdate()->first();
+                if ($row) {
+                    abort_unless((string) $row->usuario_id === (string) $user &&
+                        $row->client_uuid === $data['client_uuid'], 409, 'A DT já está vinculada a outra conferência.');
+                    if ((int) $data['revisao'] <= (int) $row->revisao) {
+                        return $row;
+                    }
+                    abort_unless(in_array($row->status, [ConferenciaExpedicao::EM_CONFERENCIA, ConferenciaExpedicao::DEVOLVIDA], true), 409, 'A DT já foi enviada ou finalizada.');
+                    abort_unless($row->cracha === $data['cracha'], 409, 'Os dados de abertura da DT são diferentes.');
+                } else {
+                    $expected = $referencia->buscar($dt, $unit);
+                    $row = new ConferenciaExpedicao([
+                        'unidade_id' => $unit, 'usuario_id' => $user, 'dt' => $dt,
+                        'client_uuid' => $data['client_uuid'], 'cracha' => $data['cracha'],
+                        'skus_esperados' => count($expected['skus']), 'referencia' => $expected, 'decisoes' => [],
+                    ]);
+                }
+
+                $comparison = $referencia->comparar($row->referencia, $items);
+                $count = $comparison['skus_corretos'] + count($comparison['eans_nao_previstos']);
+                $correct = ! $comparison['skus_faltantes'] && ! $comparison['eans_nao_previstos'];
+                $status = ConferenciaExpedicao::EM_CONFERENCIA;
+                if ($data['enviar']) {
+                    $status = $correct
+                        ? ConferenciaExpedicao::FINALIZADA : ConferenciaExpedicao::AGUARDANDO_LIDER;
+                }
+
+                $row->fill([
+                    'itens' => $items->values()->all(), 'revisao' => $data['revisao'],
+                    'skus_conferidos' => $count, 'status' => $status, 'comparacao' => $comparison,
+                    'finalizada_em' => $status === ConferenciaExpedicao::FINALIZADA ? now() : null,
+                ])->save();
+
+                return $row;
+            }, 3);
+        } catch (UniqueConstraintViolationException $exception) {
+            $row = ConferenciaExpedicao::query()->where('unidade_id', $unit)->where('dt', $dt)->first();
+            abort_unless($row && (string) $row->usuario_id === (string) $user &&
+                $row->client_uuid === $data['client_uuid'] && (int) $row->revisao >= (int) $data['revisao'],
+                409, 'A DT ou o identificador já foi reservado. Sincronize novamente se for a mesma coleta.');
+        }
+
+        $pdfRoute = $request->is('api/*') ? 'api.v1.conferencias-expedicao.pdf' : 'expedicao.conferencias.pdf';
+
+        return response()->json(['data' => [
+            'status' => $row->status,
+            'comparacao' => $row->comparacao,
+            'skus_esperados' => $row->skus_esperados,
+            'revisao' => $row->revisao,
+            'finalizada_em' => $row->finalizada_em?->toIso8601String(),
+            'decisao' => last($row->decisoes ?: []) ?: null,
+            'pdf_url' => $row->finalizada_em ? route($pdfRoute, $row) : null,
+        ]]);
+    }
+
+    public function decidir(Request $request, int $conferencia)
+    {
+        $data = $request->validate([
+            'decisao' => ['required', 'in:autorizar,devolver'],
+            'revisao' => ['required', 'integer', 'min:1'],
+        ]);
+        $unit = $this->unidade($request);
+
+        DB::transaction(function () use ($request, $conferencia, $data, $unit): void {
+            $row = ConferenciaExpedicao::query()->where('unidade_id', $unit)->lockForUpdate()->findOrFail($conferencia);
+            abort_unless($row->status === ConferenciaExpedicao::AGUARDANDO_LIDER &&
+                (int) $row->revisao === (int) $data['revisao'], 409, 'A solicitação já foi decidida ou atualizada.');
+            $approved = $data['decisao'] === 'autorizar';
+            $now = now();
+            $row->update([
+                'status' => $approved ? ConferenciaExpedicao::FINALIZADA : ConferenciaExpedicao::DEVOLVIDA,
+                'finalizada_em' => $approved ? $now : null,
+                'decisoes' => [...$row->decisoes, [
+                    'decisao' => $data['decisao'],
+                    'usuario_id' => $request->user()->getKey(),
+                    'nome' => $request->user()->nome,
+                    'horario' => $now->toIso8601String(),
+                    'esperados' => $row->skus_esperados,
+                    'conferidos' => $row->skus_conferidos,
+                    'comparacao' => $row->comparacao,
+                    'revisao' => $row->revisao,
+                ]],
+            ]);
+        }, 3);
+
+        return back()->with('success', 'Decisão registrada.');
+    }
+
+    public function pdf(Request $request, int $conferencia)
+    {
+        $row = ConferenciaExpedicao::query()->where('unidade_id', $this->unidade($request))->findOrFail($conferencia);
+        $user = $request->user();
+        abort_unless((string) $row->usuario_id === (string) $user->getKey() ||
+            $user->hasPermission('expedicao.conferencias.aprovar'), 403);
+        abort_unless($row->status === ConferenciaExpedicao::FINALIZADA, 404);
+
+        return Pdf::loadView('expedicao.conferencias.pdf', compact('row'))->download('Conferencia_DT_'.$row->dt.'.pdf');
+    }
+
+    private function unidade(Request $request): int
+    {
+        $unit = (int) $request->user()->unidade_id;
+        abort_unless($unit > 0, 403, 'Usuário sem unidade vinculada.');
+        return $unit;
+    }
+}
