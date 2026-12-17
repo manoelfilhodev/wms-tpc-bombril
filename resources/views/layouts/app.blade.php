@@ -28,6 +28,28 @@
         .content > svg { display: none !important; }
         .sidebar-toggle, .vertical-menu-toggle, .menu-toggle { display: none !important; }
 
+        .leftside-menu > .wms-sidebar-brand {
+            position: absolute;
+            inset: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: auto !important;
+            height: 70px;
+            background: inherit !important;
+        }
+
+        .leftside-menu > .wms-sidebar-brand img {
+            display: block;
+            width: auto;
+            height: 60px;
+        }
+
+        .leftside-menu > .wms-sidebar-brand .logo-sm img {
+            height: 44px;
+        }
+
+
         .top-bar-operador {
             background-color: #111827;
             padding: 0.75rem 1.5rem;
