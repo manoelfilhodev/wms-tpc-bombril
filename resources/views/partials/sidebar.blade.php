@@ -37,12 +37,6 @@
                     </a>
                 </li>
 
-                <li class="side-nav-item">
-                    <a href="{{ route('expedicao.conferencias.coletor') }}" class="side-nav-link">
-                        <i class="mdi mdi-barcode-scan"></i>
-                        <span>Conferência Expedição</span>
-                    </a>
-                </li>
                 @if (auth()->user()?->hasPermission('expedicao.conferencias.aprovar'))
                     <li class="side-nav-item">
                         <a href="{{ route('expedicao.conferencias.index') }}" class="side-nav-link {{ request()->routeIs('expedicao.conferencias.index') ? 'active' : '' }}">
