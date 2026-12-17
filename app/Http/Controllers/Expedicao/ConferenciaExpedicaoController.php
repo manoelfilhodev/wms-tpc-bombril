@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Expedicao;
 use App\Http\Controllers\Controller;
 use App\Models\ConferenciaExpedicao;
 use App\Services\Expedicao\ReferenciaConferenciaExpedicao;
+use App\Services\SystemLogService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -66,8 +67,9 @@ class ConferenciaExpedicaoController extends Controller
         $dt = (string) (int) $data['dt'];
 
         try {
-            $row = DB::transaction(function () use ($data, $items, $unit, $user, $dt, $referencia) {
+            $row = DB::transaction(function () use ($request, $data, $items, $unit, $user, $dt, $referencia) {
                 $row = ConferenciaExpedicao::query()->where('unidade_id', $unit)->where('dt', $dt)->lockForUpdate()->first();
+                $before = $row ? $row->only(['status', 'revisao', 'skus_conferidos']) : null;
                 if ($row) {
                     abort_unless((string) $row->usuario_id === (string) $user &&
                         $row->client_uuid === $data['client_uuid'], 409, 'A DT já está vinculada a outra conferência.');
@@ -99,6 +101,15 @@ class ConferenciaExpedicaoController extends Controller
                     'skus_conferidos' => $count, 'status' => $status, 'comparacao' => $comparison,
                     'finalizada_em' => $status === ConferenciaExpedicao::FINALIZADA ? now() : null,
                 ])->save();
+
+                [$action, $description] = match ($status) {
+                    ConferenciaExpedicao::FINALIZADA => ['conferencia_finalizada', 'Conferência finalizada sem divergência'],
+                    ConferenciaExpedicao::AGUARDANDO_LIDER => ['divergencia_enviada', 'Divergência enviada para decisão do líder'],
+                    default => $before
+                        ? ['conferencia_sincronizada', 'Conferência sincronizada pelo app']
+                        : ['conferencia_iniciada', 'Conferência iniciada pelo app'],
+                };
+                $this->auditar($request, $row, $action, $description, $before);
 
                 return $row;
             }, 3);
@@ -134,6 +145,7 @@ class ConferenciaExpedicaoController extends Controller
             $row = ConferenciaExpedicao::query()->where('unidade_id', $unit)->lockForUpdate()->findOrFail($conferencia);
             abort_unless($row->status === ConferenciaExpedicao::AGUARDANDO_LIDER &&
                 (int) $row->revisao === (int) $data['revisao'], 409, 'A solicitação já foi decidida ou atualizada.');
+            $before = $row->only(['status', 'revisao', 'skus_conferidos']);
             $approved = $data['decisao'] === 'autorizar';
             $now = now();
             $row->update([
@@ -150,6 +162,10 @@ class ConferenciaExpedicaoController extends Controller
                     'revisao' => $row->revisao,
                 ]],
             ]);
+            [$action, $description] = $approved
+                ? ['divergencia_autorizada', 'Divergência autorizada e conferência finalizada']
+                : ['conferencia_devolvida', 'Conferência devolvida para correção'];
+            $this->auditar($request, $row, $action, $description, $before);
         }, 3);
 
         return back()->with('success', 'Decisão registrada.');
@@ -163,7 +179,37 @@ class ConferenciaExpedicaoController extends Controller
             $user->hasPermission('expedicao.conferencias.aprovar'), 403);
         abort_unless($row->status === ConferenciaExpedicao::FINALIZADA, 404);
 
-        return Pdf::loadView('expedicao.conferencias.pdf', compact('row'))->download('Conferencia_DT_'.$row->dt.'.pdf');
+        $pdf = Pdf::loadView('expedicao.conferencias.pdf', compact('row'))->download('Conferencia_DT_'.$row->dt.'.pdf');
+        $this->auditar($request, $row, 'pdf_emitido', 'PDF da conferência emitido');
+
+        return $pdf;
+    }
+
+    private function auditar(
+        Request $request,
+        ConferenciaExpedicao $row,
+        string $action,
+        string $description,
+        ?array $before = null,
+    ): void {
+        $actor = $request->user();
+        $log = SystemLogService::record([
+            'user_id' => $actor->getAuthIdentifier(),
+            'user_name' => $actor->nome,
+            'user_email' => $actor->email,
+            'module' => 'conferencia_expedicao',
+            'action' => $action,
+            'description' => "{$description} na DT {$row->dt}.",
+            'entity_type' => 'conferencia_expedicao',
+            'entity_id' => $row->getKey(),
+            'old_values' => $before,
+            'new_values' => $row->only(['dt', 'unidade_id', 'cracha', 'revisao', 'status', 'skus_esperados', 'skus_conferidos']) + [
+                'skus_faltantes' => $row->comparacao['skus_faltantes'] ?? [],
+                'eans_fora_da_dt' => $row->comparacao['eans_nao_previstos'] ?? [],
+            ],
+        ]);
+
+        abort_if($log === null, 503, 'Não foi possível registrar a ação na Auditoria do WMS.');
     }
 
     private function unidade(Request $request): int
