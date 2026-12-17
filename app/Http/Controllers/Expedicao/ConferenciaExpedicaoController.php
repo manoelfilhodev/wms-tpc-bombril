@@ -17,13 +17,32 @@ class ConferenciaExpedicaoController extends Controller
 {
     public function index(Request $request)
     {
-        $rows = ConferenciaExpedicao::query()
-            ->where('unidade_id', $this->unidade($request))
+        $statuses = [
+            ConferenciaExpedicao::EM_CONFERENCIA => 'Em conferência',
+            ConferenciaExpedicao::AGUARDANDO_LIDER => 'Aguardando decisão',
+            ConferenciaExpedicao::DEVOLVIDA => 'Devolvida',
+            ConferenciaExpedicao::FINALIZADA => 'Finalizada',
+        ];
+        $filters = $request->validate([
+            'dt' => ['nullable', 'string', 'regex:/^\d{1,9}$/D'],
+            'situacao' => ['nullable', 'string', 'in:'.implode(',', array_keys($statuses))],
+        ]);
+
+        $dt = $filters['dt'] ?? '';
+        $status = $filters['situacao'] ?? '';
+        $scope = ConferenciaExpedicao::query()->where('unidade_id', $this->unidade($request));
+        $totals = (clone $scope)->select('status')->selectRaw('COUNT(*) AS total')
+            ->groupBy('status')->pluck('total', 'status');
+
+        $rows = $scope
+            ->when($dt !== '', fn ($query) => $query->where('dt', (string) (int) $dt))
+            ->when($status !== '', fn ($query) => $query->where('status', $status))
             ->orderByRaw("CASE WHEN status = 'aguardando_lider' THEN 0 ELSE 1 END")
             ->latest('updated_at')
-            ->paginate(25);
+            ->paginate(25)
+            ->withQueryString();
 
-        return view('expedicao.conferencias.index', compact('rows'));
+        return view('expedicao.conferencias.index', compact('rows', 'statuses', 'totals', 'dt', 'status'));
     }
 
     public function referencia(Request $request, string $dt, ReferenciaConferenciaExpedicao $referencia): JsonResponse
