@@ -21,3 +21,9 @@ O app autenticado usa Sanctum.
 - A decisão é registrada pelo servidor na sessão do líder, com usuário, horário, revisão e comparação. Apenas o painel do WMS oferece essa ação.
 
 Na tela **Auditoria**, filtre pelo módulo `conferencia_expedicao`. Novas revisões sincronizadas, envios para decisão, devoluções, autorizações, finalizações sem divergência e emissões de PDF ficam registradas. Consultas e reenvios idênticos de uma revisão não repetem o evento.
+
+## Etapas da demanda
+
+- A Timeline usa os horários de início e conclusão da separação que o WMS já registra. A primeira sincronização da conferência marca seu início na demanda vinculada.
+- Divergência pendente e devolução aparecem na Timeline e mantêm a etapa aberta. A confirmação sem divergência pela API ou a autorização do líder grava o encerramento. Os horários existentes válidos são preservados.
+- O apontamento manual da conferência fica indisponível para a DT já vinculada à conferência do app na unidade da conta. Os apontamentos de carregamento continuam no fluxo existente.
