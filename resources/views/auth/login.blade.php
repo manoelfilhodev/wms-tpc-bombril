@@ -58,12 +58,25 @@
                                 <span>Entrar com Microsoft</span>
                             </a>
 
-                            <a href="https://painel-tpc.bombril.systex.com.br/app-download/app.apk"
-                                class="btn btn-success d-flex align-items-center justify-content-center gap-2 w-100 mt-2"
-                                download>
-                                <i class="mdi mdi-android"></i>
-                                <span>Baixar app Android (.APK)</span>
-                            </a>
+                            @php
+                                $downloadHomologacao = request()->getHost() === 'homolog-painel-tpc.bombril.systex.com.br';
+                                $apkDisponivel = ! $downloadHomologacao || is_file(
+                                    rtrim((string) request()->server('DOCUMENT_ROOT'), '/') . '/app-download/WMS_Bombril_Homolog.apk'
+                                );
+                                $apkUrl = $downloadHomologacao
+                                    ? '/app-download/WMS_Bombril_Homolog.apk'
+                                    : 'https://painel-tpc.bombril.systex.com.br/app-download/app.apk';
+                            @endphp
+                            @if ($apkDisponivel)
+                                <a href="{{ $apkUrl }}"
+                                    class="btn btn-success d-flex align-items-center justify-content-center gap-2 w-100 mt-2"
+                                    download>
+                                    <i class="mdi mdi-android"></i>
+                                    <span>{{ $downloadHomologacao ? 'Baixar app de homologação (.APK)' : 'Baixar app Android (.APK)' }}</span>
+                                </a>
+                            @else
+                                <p class="text-center text-muted small mt-2 mb-0">APK de homologação ainda indisponível.</p>
+                            @endif
 
                             <div class="text-center mt-3">
                                 <i class="mdi mdi-shield-check-outline text-success fs-2"></i>
