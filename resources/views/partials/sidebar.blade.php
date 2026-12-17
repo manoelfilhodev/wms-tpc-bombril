@@ -1,11 +1,11 @@
 <div class="leftside-menu">
     <!-- LOGO -->
-    <a href="{{ route('dashboard') }}" class="logo text-center logo-light wms-sidebar-brand">
+    <a href="{{ route('dashboard') }}" class="logo text-center logo-light wms-sidebar-brand" aria-label="Início">
         <span class="logo-lg">
-            <img src="{{ asset('images/logo-sem-nome.png') }}" alt="" height="80">
+            <img src="{{ asset('images/logo-sem-nome.png') }}" alt="" height="60">
         </span>
         <span class="logo-sm">
-            <img src="{{ asset('images/logo-sem-nome.png') }}" alt="" height="50">
+            <img src="{{ asset('images/logo-sem-nome.png') }}" alt="" height="44">
         </span>
     </a>
 
@@ -36,6 +36,15 @@
                         <span> Expedição </span>
                     </a>
                 </li>
+
+                @if (auth()->user()?->hasPermission('expedicao.conferencias.aprovar'))
+                    <li class="side-nav-item">
+                        <a href="{{ route('expedicao.conferencias.index') }}" class="side-nav-link {{ request()->routeIs('expedicao.conferencias.index') ? 'active' : '' }}">
+                            <i class="mdi mdi-clipboard-check-outline"></i>
+                            <span>Divergências de conferência</span>
+                        </a>
+                    </li>
+                @endif
 
                 <li class="side-nav-item">
                     <a href="{{ route('expedicao.timeline-dts.index') }}"

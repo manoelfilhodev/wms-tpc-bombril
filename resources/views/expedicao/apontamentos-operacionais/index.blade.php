@@ -537,6 +537,7 @@
                                         'programacao' => $programacao,
                                         'demanda' => $demanda,
                                         'etapa' => 'conferencia',
+                                        'statusApp' => $conferenciasApp->get($programacao->fo),
                                         'label' => 'Conferência',
                                         'inicio' => $demanda?->conferencia_iniciada_em,
                                         'fim' => $demanda?->conferencia_finalizada_em,
