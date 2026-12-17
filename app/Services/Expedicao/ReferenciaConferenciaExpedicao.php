@@ -9,7 +9,7 @@ class ReferenciaConferenciaExpedicao
 {
     public function buscar(string $dt, int $unidade): array
     {
-        $variantes = array_map(fn (int $size) => str_pad($dt, $size, '0', STR_PAD_LEFT), range(strlen($dt), 6));
+        $variantes = array_map(fn (int $size) => str_pad($dt, $size, '0', STR_PAD_LEFT), range(strlen($dt), 9));
         $demandas = Demanda::query()->whereIn('fo', $variantes)->where('tipo', 'EXPEDICAO')->limit(2)->get();
         abort_if($demandas->isEmpty(), 404, 'DT sem demanda de expedição importada.');
         abort_unless($demandas->count() === 1, 409, 'Há mais de uma demanda para esta DT.');

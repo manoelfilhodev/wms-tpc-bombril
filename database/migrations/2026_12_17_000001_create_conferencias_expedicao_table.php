@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->unsignedBigInteger('unidade_id');
             $table->unsignedBigInteger('usuario_id');
-            $table->string('dt', 6);
+            $table->string('dt', 9);
             $table->uuid('client_uuid')->unique();
             $table->unsignedInteger('revisao');
             $table->string('cracha', 6);

@@ -6,7 +6,7 @@
 - Atribuir o papel `lider_conferencia_expedicao` aos usuários aprovadores autorizados. A atribuição pode ser feita pelo RBAC existente. O papel é criado sem usuários.
 - Abrir **Conferência Expedição** no WMS com a sessão do operador ativa. O painel **Divergências de conferência** lista as DTs da unidade do líder.
 - A origem é a demanda de expedição importada (`_tb_demanda.fo` e `_tb_demanda_itens`). O cadastro `_tb_materiais` liga os SKUs aos EANs na unidade da conta. A primeira sincronização congela essa referência.
-- Validar com DTs reais de homologação que a chave de transporte importada corresponde ao número informado no coletor e que os vínculos SKU/EAN estão completos. A base de demanda consultada fornece SKUs e não fornece o total esperado de caixas por SKU. O campo sobra tem semântica própria do picking.
+- Validar com DTs reais de homologação a correspondência ao consultar a DT/FO completa, com até nove dígitos e que os vínculos SKU/EAN estão completos. A base de demanda consultada fornece SKUs e não fornece o total esperado de caixas por SKU. O campo sobra tem semântica própria do picking.
 - Desconectar com a tela aberta, lançar itens, reconectar e conferir a sincronização. A coleta pendente permanece no navegador. Uma DT aberta simultaneamente em dois dispositivos sem rede pode produzir conflito de reserva ao reconectar; a segunda sincronização preserva os dados locais e exibe o conflito.
 - Conferir casos de carga correta, SKU faltante, EAN extra e mesmo total com troca de item. Aprovar e devolver divergências com contas da unidade e verificar o histórico e o PDF.
 

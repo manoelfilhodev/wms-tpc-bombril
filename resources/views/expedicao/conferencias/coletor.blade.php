@@ -60,7 +60,7 @@ li span{display:block}
 <h2 id="identity-title">Identificação do conferente</h2>
 <form id="identify" autocomplete="off" novalidate>
 <label>Crachá<input id="badge" maxlength="6" inputmode="numeric" enterkeyhint="next" placeholder="Até 6 dígitos"></label>
-<label>DT<input id="dt" maxlength="6" inputmode="numeric" enterkeyhint="go" placeholder="Até 6 dígitos"></label>
+<label>DT / FO<input id="dt" maxlength="9" inputmode="numeric" enterkeyhint="go" placeholder="Até 9 dígitos"></label>
 <button id="start-conference" class="primary" type="submit" disabled>Iniciar conferência</button>
 <p id="preview-help">Ative o JavaScript para abrir a tela do coletor.</p>
 <p id="identity-error" role="alert" hidden></p>
@@ -104,7 +104,8 @@ const meta = name => document.querySelector('meta[name="' + name + '"]').content
 const storageKey = 'conferencia-expedicao-wms-v1:' + meta('coletor-storage');
 const syncUrl = meta('coletor-sync');
 const csrf = meta('csrf-token');
-const validNumber = value => /^\d{1,6}$/.test(value);
+const validBadge = value => /^\d{1,6}$/.test(value);
+const validDt = value => /^\d{1,9}$/.test(value);
 const validEan = value => /^(?:\d{8}|\d{12,14})$/.test(value);
 let activeKey = null;
 const pendingReview = row => row.review?.status === 'pending';
@@ -241,9 +242,9 @@ byId('identify').addEventListener('submit', event => {
     byId('reissue').hidden = true;
     const badgeNumber = badge.value.trim();
     const dtNumber = dt.value.trim();
-    if (!validNumber(badgeNumber) || !validNumber(dtNumber)) {
-        identityMessage('Informe o crachá e a DT com 1 a 6 dígitos cada.');
-        (validNumber(badgeNumber) ? dt : badge).focus();
+    if (!validBadge(badgeNumber) || !validDt(dtNumber)) {
+        identityMessage('Informe até 6 dígitos para o crachá e até 9 para a DT.');
+        (validBadge(badgeNumber) ? dt : badge).focus();
         return;
     }
     const key = String(Number(dtNumber));

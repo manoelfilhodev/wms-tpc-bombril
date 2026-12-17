@@ -41,7 +41,7 @@ class ConferenciaExpedicaoController extends Controller
         $data = $request->validate([
             'client_uuid' => ['required', 'uuid'],
             'revisao' => ['required', 'integer', 'min:1', 'max:2147483647'],
-            'dt' => ['required', 'string', 'regex:/^\d{1,6}$/D'],
+            'dt' => ['required', 'string', 'regex:/^\d{1,9}$/D'],
             'cracha' => ['required', 'string', 'regex:/^\d{1,6}$/D'],
             'enviar' => ['required', 'boolean'],
             'itens' => ['present', 'array', 'max:5000'],
