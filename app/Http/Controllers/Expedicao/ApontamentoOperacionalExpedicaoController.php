@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Expedicao;
 use App\Http\Controllers\Controller;
 use App\Models\Demanda;
 use App\Models\Expedicao\ExpedicaoProgramacao;
+use App\Services\Expedicao\EtapaConferenciaExpedicao;
 use App\Services\SystemLogService;
 use Carbon\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ApontamentoOperacionalExpedicaoController extends Controller
@@ -69,6 +71,9 @@ class ApontamentoOperacionalExpedicaoController extends Controller
             'status' => $status,
             'tipoDemanda' => $tipoDemanda,
             'resumoFila' => $resumoFila,
+            'conferenciasApp' => EtapaConferenciaExpedicao::statusPorFo(
+                $programacoes->getCollection()->pluck('fo'), (int) $request->user()->unidade_id,
+            ),
         ]);
     }
 
@@ -81,10 +86,20 @@ class ApontamentoOperacionalExpedicaoController extends Controller
             'fim' => ['nullable', 'date'],
         ]);
 
-        $demanda = Demanda::where('fo', $fo)->first();
+        return DB::transaction(fn () => $this->registrarApontamento($request, $fo, $dados), 3);
+    }
+
+    private function registrarApontamento(Request $request, string $fo, array $dados)
+    {
+        $demanda = Demanda::where('fo', $fo)->lockForUpdate()->first();
 
         if (! $demanda) {
             return back()->with('error', "Não é possível apontar tempos para a FO {$fo}: explosão/demanda não encontrada.");
+        }
+
+        if ($dados['etapa'] === 'conferencia' &&
+            EtapaConferenciaExpedicao::statusPorFo([$demanda->fo], (int) $request->user()->unidade_id)->get($demanda->fo)) {
+            return back()->with('error', 'Acompanhe esta conferência pelo app e pelo painel de divergências.');
         }
 
         $campos = $this->camposEtapa($dados['etapa']);

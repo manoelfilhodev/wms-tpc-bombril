@@ -6,6 +6,14 @@
     $statusTexto = $finalizado
         ? 'Finalizada'
         : ($emAndamento ? ($etapa === 'conferencia' ? 'Conferindo' : 'Carregando') : 'Pendente');
+    $statusApp = $statusApp ?? null;
+    $statusTexto = match ($statusApp) {
+        'aguardando_lider' => 'Aguardando líder',
+        'devolvida' => 'Devolvida para correção',
+        'em_conferencia' => 'Conferindo',
+        'finalizada' => 'Conferida',
+        default => $statusTexto,
+    };
     $statusClasse = $finalizado ? 'ok' : ($emAndamento ? 'working' : '');
     $conferenciaFinalizada = $demanda?->conferencia_finalizada_em
         && \Carbon\Carbon::parse($demanda->conferencia_finalizada_em)->gte(\App\Models\Demanda::DATA_OPERACIONAL_MINIMA);
@@ -24,7 +32,9 @@
         </span>
     </div>
 
-    @if ($demanda)
+    @if ($statusApp)
+        <div class="exp-ops-muted small">Conferência registrada pelo app.</div>
+    @elseif ($demanda)
         <div class="exp-ops-action-row">
             <form method="POST" action="{{ route('expedicao.programacoes.apontamento-operacional.store', $programacao->fo) }}">
                 @csrf

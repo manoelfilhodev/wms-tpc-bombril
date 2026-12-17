@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Expedicao;
 
 use App\Http\Controllers\Controller;
+use App\Models\ConferenciaExpedicao;
 use App\Models\Demanda;
 use App\Models\Expedicao\ExpedicaoProgramacao;
+use App\Services\Expedicao\EtapaConferenciaExpedicao;
 use App\Services\Expedicao\TimelineDtService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +63,12 @@ class TimelineDtExpedicaoController extends Controller
             ->paginate(20)
             ->withQueryString();
 
+        $appStatuses = EtapaConferenciaExpedicao::statusPorFo(
+            $dts->getCollection()->pluck('fo'), (int) $request->user()->unidade_id,
+        );
+        foreach ($dts as $dt) {
+            $dt->status_operacional = $this->statusOperacional($dt, $appStatuses->get($dt->fo));
+        }
         $resumo = $this->montarResumo();
 
         return view('expedicao.timeline-dts.index', [
@@ -72,7 +80,7 @@ class TimelineDtExpedicaoController extends Controller
         ]);
     }
 
-    public function show(string $fo, TimelineDtService $timelineService)
+    public function show(Request $request, string $fo, TimelineDtService $timelineService)
     {
         $demanda = Demanda::with(['distribuicoes', 'separador'])->where('fo', $fo)->firstOrFail();
         $programacao = ExpedicaoProgramacao::with('ultimaPrevisao')->where('fo', $fo)->first();
@@ -81,7 +89,9 @@ class TimelineDtExpedicaoController extends Controller
             'demanda' => $demanda,
             'programacao' => $programacao,
             'timeline' => $timelineService->montar($demanda, $programacao),
-            'statusOperacional' => $this->statusOperacional($demanda),
+            'statusOperacional' => $this->statusOperacional(
+                $demanda, EtapaConferenciaExpedicao::statusPorFo([$fo], (int) $request->user()->unidade_id)->get($fo),
+            ),
         ]);
     }
 
@@ -156,7 +166,7 @@ class TimelineDtExpedicaoController extends Controller
         ];
     }
 
-    private function statusOperacional($dt): array
+    private function statusOperacional($dt, ?string $statusApp): array
     {
         if ($this->dataValida($dt->saida_veiculo_em ?? null)) {
             return ['label' => 'Com saída', 'class' => 'ok'];
@@ -167,10 +177,16 @@ class TimelineDtExpedicaoController extends Controller
         if ($this->dataValida($dt->carregamento_iniciado_em ?? null)) {
             return ['label' => 'Carregando', 'class' => 'active'];
         }
-        if ($this->dataValida($dt->conferencia_finalizada_em ?? null)) {
-            return ['label' => 'Aguard. carga', 'class' => 'active'];
+        if ($statusApp === ConferenciaExpedicao::AGUARDANDO_LIDER) {
+            return ['label' => 'Aguardando decisão do líder', 'class' => 'pending'];
         }
-        if ($this->dataValida($dt->conferencia_iniciada_em ?? null)) {
+        if ($statusApp === ConferenciaExpedicao::DEVOLVIDA) {
+            return ['label' => 'Conferindo · devolvida', 'class' => 'active'];
+        }
+        if ($statusApp === ConferenciaExpedicao::FINALIZADA || $this->dataValida($dt->conferencia_finalizada_em ?? null)) {
+            return ['label' => 'Conferida', 'class' => 'ok'];
+        }
+        if ($statusApp === ConferenciaExpedicao::EM_CONFERENCIA || $this->dataValida($dt->conferencia_iniciada_em ?? null)) {
             return ['label' => 'Conferindo', 'class' => 'active'];
         }
         if ($this->dataValida($dt->separacao_finalizada_em ?? null)) {

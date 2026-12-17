@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Expedicao;
 
 use App\Http\Controllers\Controller;
 use App\Models\ConferenciaExpedicao;
+use App\Services\Expedicao\EtapaConferenciaExpedicao;
 use App\Services\Expedicao\ReferenciaConferenciaExpedicao;
 use App\Services\SystemLogService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -56,7 +57,7 @@ class ConferenciaExpedicaoController extends Controller
         ]]);
     }
 
-    public function sync(Request $request, ReferenciaConferenciaExpedicao $referencia): JsonResponse
+    public function sync(Request $request, ReferenciaConferenciaExpedicao $referencia, EtapaConferenciaExpedicao $etapa): JsonResponse
     {
         $data = $request->validate([
             'client_uuid' => ['required', 'uuid'],
@@ -86,7 +87,7 @@ class ConferenciaExpedicaoController extends Controller
         $dt = (string) (int) $data['dt'];
 
         try {
-            $row = DB::transaction(function () use ($request, $data, $items, $unit, $user, $dt, $referencia) {
+            $row = DB::transaction(function () use ($request, $data, $items, $unit, $user, $dt, $referencia, $etapa) {
                 $row = ConferenciaExpedicao::query()->where('unidade_id', $unit)->where('dt', $dt)->lockForUpdate()->first();
                 $before = $row ? $row->only(['status', 'revisao', 'skus_conferidos']) : null;
                 if ($row) {
@@ -120,6 +121,7 @@ class ConferenciaExpedicaoController extends Controller
                     'skus_conferidos' => $count, 'status' => $status, 'comparacao' => $comparison,
                     'finalizada_em' => $status === ConferenciaExpedicao::FINALIZADA ? now() : null,
                 ])->save();
+                $etapa->registrar($row);
 
                 [$action, $description] = match ($status) {
                     ConferenciaExpedicao::FINALIZADA => ['conferencia_finalizada', 'Conferência finalizada sem divergência'],
@@ -152,7 +154,7 @@ class ConferenciaExpedicaoController extends Controller
         ]]);
     }
 
-    public function decidir(Request $request, int $conferencia)
+    public function decidir(Request $request, int $conferencia, EtapaConferenciaExpedicao $etapa)
     {
         $data = $request->validate([
             'decisao' => ['required', 'in:autorizar,devolver'],
@@ -160,7 +162,7 @@ class ConferenciaExpedicaoController extends Controller
         ]);
         $unit = $this->unidade($request);
 
-        DB::transaction(function () use ($request, $conferencia, $data, $unit): void {
+        DB::transaction(function () use ($request, $conferencia, $data, $unit, $etapa): void {
             $row = ConferenciaExpedicao::query()->where('unidade_id', $unit)->lockForUpdate()->findOrFail($conferencia);
             abort_unless($row->status === ConferenciaExpedicao::AGUARDANDO_LIDER &&
                 (int) $row->revisao === (int) $data['revisao'], 409, 'A solicitação já foi decidida ou atualizada.');
@@ -181,6 +183,8 @@ class ConferenciaExpedicaoController extends Controller
                     'revisao' => $row->revisao,
                 ]],
             ]);
+            $etapa->registrar($row);
+
             [$action, $description] = $approved
                 ? ['divergencia_autorizada', 'Divergência autorizada e conferência finalizada']
                 : ['conferencia_devolvida', 'Conferência devolvida para correção'];
@@ -223,6 +227,7 @@ class ConferenciaExpedicaoController extends Controller
             'entity_id' => $row->getKey(),
             'old_values' => $before,
             'new_values' => $row->only(['dt', 'unidade_id', 'cracha', 'revisao', 'status', 'skus_esperados', 'skus_conferidos']) + [
+                'demanda_id' => $row->referencia['demanda_id'] ?? null,
                 'skus_faltantes' => $row->comparacao['skus_faltantes'] ?? [],
                 'eans_fora_da_dt' => $row->comparacao['eans_nao_previstos'] ?? [],
             ],
